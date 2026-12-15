@@ -210,3 +210,52 @@ def test_anthropic_rejects_stream_without_message_stop(mock, monkeypatch):
     with pytest.raises(ProviderError, match="ended before message_stop"):
         collect(provider, images=())
     assert provider.timing.done_at is None
+
+
+def test_bedrock_openai_endpoint(mock, monkeypatch):
+    for name in ("FREEFALL_BEDROCK_REGION", "AWS_DEFAULT_REGION", "FREEFALL_BEDROCK_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    seen = mock(lambda r: sse([
+        {"choices": [{"delta": {"content": "click 3 4"}}]},
+        {"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 3}},
+    ]))
+    cfg = cfg_with(monkeypatch, AWS_BEARER_TOKEN_BEDROCK="bedrock-key", AWS_REGION="eu-west-1")
+    gpt = get_provider("bedrock:eu.openai.gpt-6-luna", cfg)
+    assert gpt.name == "bedrock:eu.openai.gpt-6-luna" and gpt.coordinate_space == "pixels"
+    assert "".join(collect(gpt)) == "click 3 4"
+    assert gpt.timing.input_tokens == 9
+    req = seen[0]
+    assert str(req.url) == "https://bedrock-runtime.eu-west-1.amazonaws.com/openai/v1/chat/completions"
+    assert req.headers["authorization"] == "Bearer bedrock-key"
+    body = json.loads(req.content)
+    # GPT reasoning models on Bedrock refuse max_tokens and a non-default temperature.
+    assert body["max_completion_tokens"] == 50 and "max_tokens" not in body and "temperature" not in body
+    assert body["reasoning_effort"] == "none"
+    assert body["messages"][-1]["content"][0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+
+    qwen = get_provider("bedrock:qwen.qwen3-vl-235b-a22b", cfg)
+    assert qwen.coordinate_space == "norm1000"
+    collect(qwen)
+    body = json.loads(seen[1].content)
+    assert body["max_tokens"] == 50 and body["temperature"] == 0.2 and "reasoning_effort" not in body
+    oss = get_provider("bedrock:openai.gpt-oss-120b-1:0", cfg)
+    assert oss.model == "openai.gpt-oss-120b-1:0" and not oss.reasoning
+
+    monkeypatch.setenv("FREEFALL_BEDROCK_BASE_URL", "https://bedrock-mantle.us-east-1.api.aws/v1")
+    collect(get_provider("bedrock:qwen.qwen3-vl-235b-a22b-instruct", cfg))
+    assert str(seen[2].url) == "https://bedrock-mantle.us-east-1.api.aws/v1/chat/completions"
+
+
+def test_bedrock_needs_a_key_and_a_real_region(monkeypatch):
+    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
+    monkeypatch.delenv("FREEFALL_BEDROCK_REGION", raising=False)
+    monkeypatch.delenv("FREEFALL_BEDROCK_BASE_URL", raising=False)
+    monkeypatch.setenv("AWS_REGION", "us-west-2")
+    p = get_provider("bedrock:us.openai.gpt-6-luna", Config())
+    assert p.base_url == "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1"
+    with pytest.raises(ProviderError) as e:
+        collect(p)
+    assert "AWS_BEARER_TOKEN_BEDROCK" in str(e.value)
+    monkeypatch.setenv("FREEFALL_BEDROCK_REGION", "evil.example.com/x")
+    with pytest.raises(ValueError):
+        get_provider("bedrock:us.openai.gpt-6-luna", Config())

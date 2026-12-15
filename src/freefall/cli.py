@@ -18,6 +18,7 @@ DEFAULT_PING_MODELS = {
     "anthropic": "anthropic:claude-haiku-5-5",
     "gemini": "gemini:gemini-3.1-flash-lite",
     "openrouter": "openrouter:google/gemini-3.1-flash-lite",
+    "bedrock": "bedrock:us.openai.gpt-6-luna",
 }
 
 
@@ -409,7 +410,7 @@ def cmd_doctor(args) -> int:
     except Exception as exc:
         print(f"\nDisplays: error {exc}")
     print("\nProvider keys (env var names only, values never printed):")
-    for vendor in ("openai", "anthropic", "gemini", "openrouter", "openai-compatible", "typesafe", "deepgram"):
+    for vendor in ("openai", "anthropic", "gemini", "openrouter", "bedrock", "openai-compatible", "typesafe", "deepgram"):
         src = cfg.api_key_source(vendor)
         status = f"found in ${src}" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"
         print(f"  {vendor:<18} {status}")

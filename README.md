@@ -264,10 +264,28 @@ Run `freefall serve` with the app connected and the MCP server drives the app th
 | `gemini-live:<model>` | Gemini Live API (audio and frames in) |
 | `gemini-computer-use:<model>` | Gemini Computer Use, actions converted to commands |
 | `openrouter:<model id>` | any model on OpenRouter, e.g. `openrouter:anthropic/claude-haiku-5.5` |
+| `bedrock:<model id>` | Amazon Bedrock through its OpenAI-compatible Chat Completions endpoint, e.g. `bedrock:us.openai.gpt-6-luna` or `bedrock:qwen.qwen3-vl-235b-a22b`. See [Amazon Bedrock](#amazon-bedrock) |
 | `ollama:<model>`, `lmstudio:<model>`, `vllm:<model>`, `openai-compatible:<model>` | local or self-hosted servers |
 | `chatgpt:` or `chatgpt:<model>` | your ChatGPT plan, no API key: runs the Codex CLI you installed and signed in with (`codex login`), locked down (no shell, apps, web search or MCP servers, read-only, ephemeral) to one tool that returns command lines. In the app: Settings > Models > Use my ChatGPT plan |
 
 Decision models (`--decider`): `openai:gpt-6-luna` (OpenAI Decisions API), `structured:<provider string>` (JSON answers from any provider above), `jev` (TypeSafe), `jev:openrouter:typesafe/jev-1.14` (Jev through OpenRouter's Decisions API, same OpenRouter key as the planner), `local` (offline heuristics, used when no key is set).
+
+### Amazon Bedrock
+
+`bedrock:` sends planner turns to `https://bedrock-runtime.<region>.amazonaws.com/openai/v1/chat/completions` with a Bedrock API key as the bearer token:
+
+```bash
+export AWS_BEARER_TOKEN_BEDROCK=...   # a Bedrock API key (long-term, or a short-term one from aws-bedrock-token-generator)
+export AWS_REGION=us-east-1           # or FREEFALL_BEDROCK_REGION; default us-east-1
+freefall run --dry-run --text "search for Jev in the browser" \
+  --provider bedrock:us.openai.gpt-6-luna --decider structured:bedrock:us.openai.gpt-6-luna
+```
+
+- **Models.** Use an inference profile id (`us.`, `eu.`, `global.` prefix) where Bedrock asks for one. Tested in December 2026: `us.openai.gpt-6-luna`, `us.openai.gpt-6-sol`, `us.openai.gpt-6.1-terra` and `qwen.qwen3-vl-235b-a22b`.
+- **Claude is not on this route.** Bedrock does not serve Anthropic models on Chat Completions (404 `model_not_found`).
+- **GPT models** get `max_completion_tokens` and `reasoning_effort: none` instead of `max_tokens` and `temperature`, which Bedrock refuses for them. **Qwen3 VL** points on a 0-1000 grid and is converted.
+- **Another endpoint.** `FREEFALL_BEDROCK_BASE_URL` replaces the URL, for example `https://bedrock-mantle.us-east-1.api.aws/v1`.
+- AWS SigV4 credentials (IAM roles, profiles) are not used directly: Freefall only sends the bearer token.
 
 Keys are read from environment variables (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, ...) at call time and never written to disk. Use another variable name with `--key-env anthropic=MY_CLAUDE_KEY`. See `.env.example`.
 
